@@ -1,0 +1,57 @@
+# Puts a finished package of the page online. The package is an asset of a draft release in this
+# repository; the run gets the number of the asset and its checksum.
+name: Publish the page
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Number of the release asset
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the asset
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # a draft release can be read with this right only
+    steps:
+      - name: Get the package and check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ inputs.package }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          case "$PACKAGE" in '' | *[!0-9]*) echo "The number of the asset is not a number."; exit 1 ;; esac
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$PACKAGE" > package.tar.gz
+          echo "$SHA256  package.tar.gz" | sha256sum --check --strict
+          mkdir page
+          tar --extract --gzip --file package.tar.gz --directory page
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: page
+
+  publish:
+    needs: unpack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
